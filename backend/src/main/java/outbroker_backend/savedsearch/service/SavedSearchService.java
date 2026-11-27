@@ -11,6 +11,7 @@ import outbroker_backend.property.entity.Property;
 import outbroker_backend.savedsearch.entity.SavedSearch;
 import outbroker_backend.savedsearch.repository.SavedSearchRepository;
 import outbroker_backend.user.entity.User;
+import java.time.LocalDateTime;
 
 import java.util.HashSet;
 import java.util.List;
@@ -25,8 +26,7 @@ public class SavedSearchService {
 
     public SavedSearchService(
             SavedSearchRepository savedSearchRepository,
-            NotificationService notificationService
-    ) {
+            NotificationService notificationService) {
         this.savedSearchRepository = savedSearchRepository;
         this.notificationService = notificationService;
     }
@@ -34,8 +34,7 @@ public class SavedSearchService {
     @Transactional
     public SavedSearch createSavedSearch(
             PropertySearchCriteria criteria,
-            User user
-    ) {
+            User user) {
 
         validateCriteria(criteria);
 
@@ -47,8 +46,7 @@ public class SavedSearchService {
                 criteria.getPropertyType(),
                 criteria.getBedrooms(),
                 criteria.getBathrooms(),
-                criteria.getStatus()
-        );
+                criteria.getStatus());
 
         return savedSearchRepository.save(savedSearch);
     }
@@ -63,21 +61,15 @@ public class SavedSearchService {
     @Transactional
     public void deleteSavedSearch(
             UUID savedSearchId,
-            UUID userId
-    ) {
+            UUID userId) {
 
-        SavedSearch savedSearch =
-                savedSearchRepository.findById(savedSearchId)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "Saved search not found"
-                                )
-                        );
+        SavedSearch savedSearch = savedSearchRepository.findById(savedSearchId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Saved search not found"));
 
         if (!savedSearch.getUser().getId().equals(userId)) {
             throw new AccessDeniedException(
-                    "You do not have permission to delete this saved search."
-            );
+                    "You do not have permission to delete this saved search.");
         }
 
         savedSearchRepository.delete(savedSearch);
@@ -98,12 +90,13 @@ public class SavedSearchService {
             return;
         }
 
-        if (property.getStatus() != PropertyStatus.AVAILABLE) {
-            return;
-        }
+        if (property.getStatus() != PropertyStatus.AVAILABLE) // Never notify users about expired properties.
+            if (property.getExpiresAt() != null
+                    && !property.getExpiresAt().isAfter(LocalDateTime.now())) {
+                return;
+            }
 
-        List<SavedSearch> savedSearches =
-                savedSearchRepository.findAll();
+        List<SavedSearch> savedSearches = savedSearchRepository.findAll();
 
         Set<UUID> notifiedUserIds = new HashSet<>();
 
@@ -131,8 +124,7 @@ public class SavedSearchService {
                     user,
                     "New property matching your saved search",
                     buildNotificationMessage(property),
-                    "SAVED_SEARCH_MATCH"
-            );
+                    "SAVED_SEARCH_MATCH");
         }
     }
 
@@ -143,8 +135,7 @@ public class SavedSearchService {
 
     private boolean matches(
             SavedSearch savedSearch,
-            Property property
-    ) {
+            Property property) {
 
         /*
          * CITY
@@ -154,7 +145,7 @@ public class SavedSearchService {
 
             if (property.getCity() == null
                     || !property.getCity()
-                    .equalsIgnoreCase(savedSearch.getCity().trim())) {
+                            .equalsIgnoreCase(savedSearch.getCity().trim())) {
 
                 return false;
             }
@@ -167,7 +158,7 @@ public class SavedSearchService {
 
             if (property.getMonthlyRent() == null
                     || property.getMonthlyRent()
-                    .compareTo(savedSearch.getMinRent()) < 0) {
+                            .compareTo(savedSearch.getMinRent()) < 0) {
 
                 return false;
             }
@@ -180,7 +171,7 @@ public class SavedSearchService {
 
             if (property.getMonthlyRent() == null
                     || property.getMonthlyRent()
-                    .compareTo(savedSearch.getMaxRent()) > 0) {
+                            .compareTo(savedSearch.getMaxRent()) > 0) {
 
                 return false;
             }
@@ -190,8 +181,7 @@ public class SavedSearchService {
          * PROPERTY TYPE
          */
         if (savedSearch.getPropertyType() != null
-                && property.getPropertyType()
-                != savedSearch.getPropertyType()) {
+                && property.getPropertyType() != savedSearch.getPropertyType()) {
 
             return false;
         }
@@ -208,8 +198,7 @@ public class SavedSearchService {
          * Result = MATCH
          */
         if (savedSearch.getBedrooms() != null
-                && property.getBedrooms()
-                < savedSearch.getBedrooms()) {
+                && property.getBedrooms() < savedSearch.getBedrooms()) {
 
             return false;
         }
@@ -226,8 +215,7 @@ public class SavedSearchService {
          * Result = MATCH
          */
         if (savedSearch.getBathrooms() != null
-                && property.getBathrooms()
-                < savedSearch.getBathrooms()) {
+                && property.getBathrooms() < savedSearch.getBathrooms()) {
 
             return false;
         }
@@ -236,8 +224,7 @@ public class SavedSearchService {
          * PROPERTY STATUS
          */
         if (savedSearch.getStatus() != null
-                && property.getStatus()
-                != savedSearch.getStatus()) {
+                && property.getStatus() != savedSearch.getStatus()) {
 
             return false;
         }
@@ -262,13 +249,11 @@ public class SavedSearchService {
     }
 
     private void validateCriteria(
-            PropertySearchCriteria criteria
-    ) {
+            PropertySearchCriteria criteria) {
 
         if (criteria == null) {
             throw new IllegalArgumentException(
-                    "Search criteria are required"
-            );
+                    "Search criteria are required");
         }
 
         /*
@@ -278,26 +263,23 @@ public class SavedSearchService {
                 && criteria.getMinRent().signum() < 0) {
 
             throw new IllegalArgumentException(
-                    "Minimum rent cannot be negative"
-            );
+                    "Minimum rent cannot be negative");
         }
 
         if (criteria.getMaxRent() != null
                 && criteria.getMaxRent().signum() < 0) {
 
             throw new IllegalArgumentException(
-                    "Maximum rent cannot be negative"
-            );
+                    "Maximum rent cannot be negative");
         }
 
         if (criteria.getMinRent() != null
                 && criteria.getMaxRent() != null
                 && criteria.getMinRent()
-                .compareTo(criteria.getMaxRent()) > 0) {
+                        .compareTo(criteria.getMaxRent()) > 0) {
 
             throw new IllegalArgumentException(
-                    "Minimum rent cannot be greater than maximum rent"
-            );
+                    "Minimum rent cannot be greater than maximum rent");
         }
 
         /*
@@ -307,8 +289,7 @@ public class SavedSearchService {
                 && criteria.getBedrooms() < 0) {
 
             throw new IllegalArgumentException(
-                    "Bedrooms cannot be negative"
-            );
+                    "Bedrooms cannot be negative");
         }
 
         /*
@@ -318,8 +299,7 @@ public class SavedSearchService {
                 && criteria.getBathrooms() < 0) {
 
             throw new IllegalArgumentException(
-                    "Bathrooms cannot be negative"
-            );
+                    "Bathrooms cannot be negative");
         }
     }
 
