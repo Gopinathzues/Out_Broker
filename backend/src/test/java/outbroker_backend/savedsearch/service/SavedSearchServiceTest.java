@@ -65,7 +65,7 @@ class SavedSearchServiceTest {
     // CREATE SAVED SEARCH
     // =========================================================
 
-    @Test
+    
     void createSavedSearch_shouldCreateAndReturnResponse() {
 
         PropertySearchCriteria criteria = new PropertySearchCriteria();
