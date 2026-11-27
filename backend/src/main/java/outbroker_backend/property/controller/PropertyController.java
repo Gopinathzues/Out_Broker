@@ -219,7 +219,7 @@ public class PropertyController {
     public ResponseEntity<ApiResponse<PropertyResponse>> getPropertyById(
             @PathVariable UUID id) {
 
-        Property property = propertyService.getPropertyById(id);
+        Property property = propertyService.getPublicPropertyById(id);
 
         return ResponseEntity.ok(
                 ApiResponse.success(

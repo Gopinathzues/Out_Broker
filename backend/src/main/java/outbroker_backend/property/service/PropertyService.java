@@ -80,8 +80,6 @@ public class PropertyService {
 
                 Property savedProperty = propertyRepository.save(property);
 
-                savedSearchService.notifyMatchingSavedSearches(
-                                savedProperty);
 
                 return savedProperty;
         }
@@ -100,10 +98,19 @@ public class PropertyService {
         }
 
         @Transactional(readOnly = true)
-        public List<Property> getPropertiesByOwner(UUID ownerId) {
+public List<Property> getPropertiesByOwner(UUID ownerId) {
 
-                return propertyRepository.findByOwnerId(ownerId);
-        }
+        LocalDateTime now = LocalDateTime.now();
+
+        return propertyRepository.findByOwnerId(ownerId)
+                        .stream()
+                        .filter(property ->
+                                        property.getStatus() == PropertyStatus.AVAILABLE)
+                        .filter(property ->
+                                        property.getExpiresAt() == null
+                                        || property.getExpiresAt().isAfter(now))
+                        .collect(Collectors.toList());
+}
 
         // =========================================================
         // PROPERTY SEARCH / FILTER
