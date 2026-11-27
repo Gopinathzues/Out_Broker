@@ -1,3 +1,4 @@
+
 package outbroker_backend.property.specification;
 
 import jakarta.persistence.criteria.Predicate;
@@ -6,95 +7,107 @@ import outbroker_backend.common.enums.PropertyStatus;
 import outbroker_backend.property.dto.PropertySearchCriteria;
 import outbroker_backend.property.entity.Property;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 public class PropertySpecification {
 
-        private PropertySpecification() {
-                // Utility class
-        }
+    private PropertySpecification() {
+        // Utility class
+    }
 
-        public static Specification<Property> buildSpecification(PropertySearchCriteria criteria) {
-                return (root, query, criteriaBuilder) -> {
+    public static Specification<Property> buildSpecification(
+            PropertySearchCriteria criteria) {
 
-                        List<Predicate> predicates = new ArrayList<>();
+        return (root, query, criteriaBuilder) -> {
 
-                        // Only show available properties by default
-                        PropertyStatus statusToFilter = criteria.getStatus() != null
-                                        ? criteria.getStatus()
-                                        : PropertyStatus.AVAILABLE;
+            List<Predicate> predicates = new ArrayList<>();
 
-                        predicates.add(
-                                        criteriaBuilder.equal(
-                                                        root.get("status"),
-                                                        statusToFilter));
-                        if (statusToFilter == PropertyStatus.AVAILABLE) {
-                                predicates.add(
-                                                criteriaBuilder.or(
-                                                                criteriaBuilder.isNull(root.get("expiresAt")),
-                                                                criteriaBuilder.greaterThan(
-                                                                                root.get("expiresAt"),
-                                                                                java.time.LocalDateTime.now())));
-                        }
+            // Public discovery: only available properties.
+            predicates.add(
+                    criteriaBuilder.equal(
+                            root.get("status"),
+                            PropertyStatus.AVAILABLE
+                    )
+            );
 
-                        // City
-                        if (criteria.getCity() != null
-                                        && !criteria.getCity().trim().isEmpty()) {
+            // Exclude expired properties.
+            predicates.add(
+                    criteriaBuilder.or(
+                            criteriaBuilder.isNull(root.get("expiresAt")),
+                            criteriaBuilder.greaterThan(
+                                    root.get("expiresAt"),
+                                    LocalDateTime.now()
+                            )
+                    )
+            );
 
-                                predicates.add(
-                                                criteriaBuilder.equal(
-                                                                criteriaBuilder.lower(root.get("city")),
-                                                                criteria.getCity().trim().toLowerCase()));
-                        }
+            // City
+            if (criteria.getCity() != null
+                    && !criteria.getCity().trim().isEmpty()) {
 
-                        // Minimum rent
-                        if (criteria.getMinRent() != null) {
+                predicates.add(
+                        criteriaBuilder.equal(
+                                criteriaBuilder.lower(root.get("city")),
+                                criteria.getCity().trim().toLowerCase()
+                        )
+                );
+            }
 
-                                predicates.add(
-                                                criteriaBuilder.greaterThanOrEqualTo(
-                                                                root.get("monthlyRent"),
-                                                                criteria.getMinRent()));
-                        }
+            // Minimum rent
+            if (criteria.getMinRent() != null) {
+                predicates.add(
+                        criteriaBuilder.greaterThanOrEqualTo(
+                                root.get("monthlyRent"),
+                                criteria.getMinRent()
+                        )
+                );
+            }
 
-                        // Maximum rent
-                        if (criteria.getMaxRent() != null) {
+            // Maximum rent
+            if (criteria.getMaxRent() != null) {
+                predicates.add(
+                        criteriaBuilder.lessThanOrEqualTo(
+                                root.get("monthlyRent"),
+                                criteria.getMaxRent()
+                        )
+                );
+            }
 
-                                predicates.add(
-                                                criteriaBuilder.lessThanOrEqualTo(
-                                                                root.get("monthlyRent"),
-                                                                criteria.getMaxRent()));
-                        }
+            // Property type
+            if (criteria.getPropertyType() != null) {
+                predicates.add(
+                        criteriaBuilder.equal(
+                                root.get("propertyType"),
+                                criteria.getPropertyType()
+                        )
+                );
+            }
 
-                        // Property type
-                        if (criteria.getPropertyType() != null) {
+            // Bedrooms
+            if (criteria.getBedrooms() != null) {
+                predicates.add(
+                        criteriaBuilder.greaterThanOrEqualTo(
+                                root.get("bedrooms"),
+                                criteria.getBedrooms()
+                        )
+                );
+            }
 
-                                predicates.add(
-                                                criteriaBuilder.equal(
-                                                                root.get("propertyType"),
-                                                                criteria.getPropertyType()));
-                        }
+            // Bathrooms
+            if (criteria.getBathrooms() != null) {
+                predicates.add(
+                        criteriaBuilder.greaterThanOrEqualTo(
+                                root.get("bathrooms"),
+                                criteria.getBathrooms()
+                        )
+                );
+            }
 
-                        // Bedrooms
-                        if (criteria.getBedrooms() != null) {
-
-                                predicates.add(
-                                                criteriaBuilder.greaterThanOrEqualTo(
-                                                                root.get("bedrooms"),
-                                                                criteria.getBedrooms()));
-                        }
-
-                        // Bathrooms
-                        if (criteria.getBathrooms() != null) {
-
-                                predicates.add(
-                                                criteriaBuilder.greaterThanOrEqualTo(
-                                                                root.get("bathrooms"),
-                                                                criteria.getBathrooms()));
-                        }
-
-                        return criteriaBuilder.and(
-                                        predicates.toArray(new Predicate[0]));
-                };
-        }
+            return criteriaBuilder.and(
+                    predicates.toArray(new Predicate[0])
+            );
+        };
+    }
 }
