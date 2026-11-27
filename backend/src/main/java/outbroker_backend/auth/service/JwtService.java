@@ -1,3 +1,4 @@
+
 package outbroker_backend.auth.service;
 
 import io.jsonwebtoken.Claims;
@@ -17,6 +18,10 @@ import java.util.function.Function;
 @Service
 public class JwtService {
 
+    private static final String TOKEN_TYPE_CLAIM = "tokenType";
+    private static final String ACCESS_TOKEN = "ACCESS";
+    private static final String REFRESH_TOKEN = "REFRESH";
+
     @Value("${application.security.jwt.secret-key}")
     private String secretKey;
 
@@ -30,7 +35,10 @@ public class JwtService {
         return extractClaim(token, Claims::getSubject);
     }
 
-    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
+    public <T> T extractClaim(
+            String token,
+            Function<Claims, T> claimsResolver
+    ) {
         final Claims claims = extractAllClaims(token);
         return claimsResolver.apply(claims);
     }
@@ -39,30 +47,63 @@ public class JwtService {
         return generateToken(new HashMap<>(), user);
     }
 
-    public String generateToken(Map<String, Object> extraClaims, User user) {
-        return buildToken(extraClaims, user, jwtExpiration);
+    public String generateToken(
+            Map<String, Object> extraClaims,
+            User user
+    ) {
+        return buildToken(
+                extraClaims,
+                user,
+                jwtExpiration,
+                ACCESS_TOKEN
+        );
     }
 
     public String generateRefreshToken(User user) {
-        return buildToken(new HashMap<>(), user, refreshExpiration);
+        return buildToken(
+                new HashMap<>(),
+                user,
+                refreshExpiration,
+                REFRESH_TOKEN
+        );
     }
 
-    private String buildToken(Map<String, Object> extraClaims, User user, long expiration) {
-        extraClaims.put("role", user.getRole().name());
-        extraClaims.put("userId", user.getId().toString());
+    private String buildToken(
+            Map<String, Object> extraClaims,
+            User user,
+            long expiration,
+            String tokenType
+    ) {
+        Map<String, Object> claims = new HashMap<>(extraClaims);
+
+        claims.put("role", user.getRole().name());
+        claims.put("userId", user.getId().toString());
+        claims.put(TOKEN_TYPE_CLAIM, tokenType);
+
+        long now = System.currentTimeMillis();
 
         return Jwts.builder()
-                .claims(extraClaims)
+                .claims(claims)
                 .subject(user.getPhoneNumber())
-                .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis() + expiration))
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + expiration))
                 .signWith(getSignInKey())
                 .compact();
     }
 
     public boolean isTokenValid(String token, User user) {
-        final String phoneNumber = extractPhoneNumber(token);
-        return (phoneNumber.equals(user.getPhoneNumber())) && !isTokenExpired(token);
+        final Claims claims = extractAllClaims(token);
+
+        String phoneNumber = claims.getSubject();
+        String tokenType = claims.get(
+                TOKEN_TYPE_CLAIM,
+                String.class
+        );
+
+        return ACCESS_TOKEN.equals(tokenType)
+                && phoneNumber != null
+                && phoneNumber.equals(user.getPhoneNumber())
+                && !isTokenExpired(token);
     }
 
     private boolean isTokenExpired(String token) {
