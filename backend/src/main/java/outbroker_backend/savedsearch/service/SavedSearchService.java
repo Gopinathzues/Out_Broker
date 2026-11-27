@@ -90,13 +90,26 @@ public class SavedSearchService {
             return;
         }
 
-        if (property.getStatus() != PropertyStatus.AVAILABLE) // Never notify users about expired properties.
-            if (property.getExpiresAt() != null
-                    && !property.getExpiresAt().isAfter(LocalDateTime.now())) {
-                return;
-            }
+        // Only available properties can trigger notifications.
+        if (property.getStatus() != PropertyStatus.AVAILABLE) {
+            return;
+        }
 
-        List<SavedSearch> savedSearches = savedSearchRepository.findAll();
+        // Never notify users about expired properties.
+        if (property.getExpiresAt() != null
+                && !property.getExpiresAt().isAfter(LocalDateTime.now())) {
+            return;
+        }
+
+        List<SavedSearch> savedSearches =
+        savedSearchRepository.findMatchingSavedSearches(
+                property.getCity(),
+                property.getMonthlyRent(),
+                property.getPropertyType(),
+                property.getBedrooms(),
+                property.getBathrooms(),
+                property.getStatus()
+        );
 
         Set<UUID> notifiedUserIds = new HashSet<>();
 
