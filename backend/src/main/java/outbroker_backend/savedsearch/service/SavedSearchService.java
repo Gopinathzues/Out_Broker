@@ -1,18 +1,21 @@
+
 package outbroker_backend.savedsearch.service;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import outbroker_backend.common.enums.PropertyStatus;
 import outbroker_backend.common.exception.ResourceNotFoundException;
 import outbroker_backend.notification.service.NotificationService;
 import outbroker_backend.property.dto.PropertySearchCriteria;
 import outbroker_backend.property.entity.Property;
+import outbroker_backend.savedsearch.dto.SavedSearchResponse;
 import outbroker_backend.savedsearch.entity.SavedSearch;
 import outbroker_backend.savedsearch.repository.SavedSearchRepository;
 import outbroker_backend.user.entity.User;
-import java.time.LocalDateTime;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -27,14 +30,24 @@ public class SavedSearchService {
     public SavedSearchService(
             SavedSearchRepository savedSearchRepository,
             NotificationService notificationService) {
+
         this.savedSearchRepository = savedSearchRepository;
         this.notificationService = notificationService;
     }
 
+    // =====================================================
+    // CREATE SAVED SEARCH
+    // =====================================================
+
     @Transactional
-    public SavedSearch createSavedSearch(
+    public SavedSearchResponse createSavedSearch(
             PropertySearchCriteria criteria,
             User user) {
+
+        if (user == null || user.getId() == null) {
+            throw new IllegalArgumentException(
+                    "Authenticated user is required");
+        }
 
         validateCriteria(criteria);
 
@@ -46,28 +59,55 @@ public class SavedSearchService {
                 criteria.getPropertyType(),
                 criteria.getBedrooms(),
                 criteria.getBathrooms(),
-                criteria.getStatus());
+                criteria.getStatus()
+        );
 
-        return savedSearchRepository.save(savedSearch);
+        SavedSearch saved = savedSearchRepository.save(savedSearch);
+
+        return toResponse(saved);
     }
+
+    // =====================================================
+    // GET USER SAVED SEARCHES
+    // =====================================================
 
     @Transactional(readOnly = true)
-    public List<SavedSearch> getUserSavedSearches(UUID userId) {
+    public List<SavedSearchResponse> getUserSavedSearches(UUID userId) {
+
+        if (userId == null) {
+            throw new IllegalArgumentException(
+                    "User ID is required");
+        }
 
         return savedSearchRepository
-                .findByUserIdOrderByCreatedAtDesc(userId);
+                .findByUserIdOrderByCreatedAtDesc(userId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
+
+    // =====================================================
+    // DELETE SAVED SEARCH
+    // =====================================================
 
     @Transactional
     public void deleteSavedSearch(
             UUID savedSearchId,
             UUID userId) {
 
-        SavedSearch savedSearch = savedSearchRepository.findById(savedSearchId)
+        if (savedSearchId == null || userId == null) {
+            throw new IllegalArgumentException(
+                    "Saved search ID and user ID are required");
+        }
+
+        SavedSearch savedSearch = savedSearchRepository
+                .findById(savedSearchId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Saved search not found"));
 
-        if (!savedSearch.getUser().getId().equals(userId)) {
+        if (savedSearch.getUser() == null
+                || !savedSearch.getUser().getId().equals(userId)) {
+
             throw new AccessDeniedException(
                     "You do not have permission to delete this saved search.");
         }
@@ -75,13 +115,16 @@ public class SavedSearchService {
         savedSearchRepository.delete(savedSearch);
     }
 
+    // =====================================================
+    // NOTIFY MATCHING SAVED SEARCHES
+    // =====================================================
+
     /**
-     * Called after a new property is created.
+     * Called when a property becomes available.
      *
-     * Only matching saved searches receive a notification.
-     *
+     * Only matching saved searches receive notifications.
      * Multiple matching searches belonging to the same user
-     * produce only one notification for that property.
+     * produce only one notification for this property.
      */
     @Transactional
     public void notifyMatchingSavedSearches(Property property) {
@@ -98,18 +141,20 @@ public class SavedSearchService {
         // Never notify users about expired properties.
         if (property.getExpiresAt() != null
                 && !property.getExpiresAt().isAfter(LocalDateTime.now())) {
+
             return;
         }
 
+        // Retrieve matching saved searches directly from the database.
         List<SavedSearch> savedSearches =
-        savedSearchRepository.findMatchingSavedSearches(
-                property.getCity(),
-                property.getMonthlyRent(),
-                property.getPropertyType(),
-                property.getBedrooms(),
-                property.getBathrooms(),
-                property.getStatus()
-        );
+                savedSearchRepository.findMatchingSavedSearches(
+                        property.getCity(),
+                        property.getMonthlyRent(),
+                        property.getPropertyType(),
+                        property.getBedrooms(),
+                        property.getBathrooms(),
+                        property.getStatus()
+                );
 
         Set<UUID> notifiedUserIds = new HashSet<>();
 
@@ -125,10 +170,7 @@ public class SavedSearchService {
                 continue;
             }
 
-            /*
-             * If the same user has multiple matching saved searches,
-             * send only one notification for this property.
-             */
+            // Prevent duplicate notifications to the same user.
             if (!notifiedUserIds.add(user.getId())) {
                 continue;
             }
@@ -137,22 +179,39 @@ public class SavedSearchService {
                     user,
                     "New property matching your saved search",
                     buildNotificationMessage(property),
-                    "SAVED_SEARCH_MATCH");
+                    "SAVED_SEARCH_MATCH"
+            );
         }
     }
 
+    // =====================================================
+    // DELETE ALL SAVED SEARCHES FOR A USER
+    // =====================================================
+
     @Transactional
     public void deleteUserSavedSearches(UUID userId) {
+
+        if (userId == null) {
+            throw new IllegalArgumentException(
+                    "User ID is required");
+        }
+
         savedSearchRepository.deleteByUserId(userId);
     }
+
+    // =====================================================
+    // MATCHING VALIDATION
+    // =====================================================
 
     private boolean matches(
             SavedSearch savedSearch,
             Property property) {
 
-        /*
-         * CITY
-         */
+        if (savedSearch == null || property == null) {
+            return false;
+        }
+
+        // CITY
         if (savedSearch.getCity() != null
                 && !savedSearch.getCity().isBlank()) {
 
@@ -164,9 +223,7 @@ public class SavedSearchService {
             }
         }
 
-        /*
-         * MINIMUM RENT
-         */
+        // MINIMUM RENT
         if (savedSearch.getMinRent() != null) {
 
             if (property.getMonthlyRent() == null
@@ -177,9 +234,7 @@ public class SavedSearchService {
             }
         }
 
-        /*
-         * MAXIMUM RENT
-         */
+        // MAXIMUM RENT
         if (savedSearch.getMaxRent() != null) {
 
             if (property.getMonthlyRent() == null
@@ -190,52 +245,28 @@ public class SavedSearchService {
             }
         }
 
-        /*
-         * PROPERTY TYPE
-         */
+        // PROPERTY TYPE
         if (savedSearch.getPropertyType() != null
                 && property.getPropertyType() != savedSearch.getPropertyType()) {
 
             return false;
         }
 
-        /*
-         * BEDROOMS
-         *
-         * Property bedrooms is a primitive int,
-         * so there is no null check here.
-         *
-         * Example:
-         * Saved search = 2 bedrooms
-         * Property = 3 bedrooms
-         * Result = MATCH
-         */
+        // BEDROOMS
         if (savedSearch.getBedrooms() != null
                 && property.getBedrooms() < savedSearch.getBedrooms()) {
 
             return false;
         }
 
-        /*
-         * BATHROOMS
-         *
-         * Property bathrooms is a primitive int,
-         * so there is no null check here.
-         *
-         * Example:
-         * Saved search = 2 bathrooms
-         * Property = 3 bathrooms
-         * Result = MATCH
-         */
+        // BATHROOMS
         if (savedSearch.getBathrooms() != null
                 && property.getBathrooms() < savedSearch.getBathrooms()) {
 
             return false;
         }
 
-        /*
-         * PROPERTY STATUS
-         */
+        // PROPERTY STATUS
         if (savedSearch.getStatus() != null
                 && property.getStatus() != savedSearch.getStatus()) {
 
@@ -244,6 +275,10 @@ public class SavedSearchService {
 
         return true;
     }
+
+    // =====================================================
+    // NOTIFICATION MESSAGE
+    // =====================================================
 
     private String buildNotificationMessage(Property property) {
 
@@ -255,23 +290,40 @@ public class SavedSearchService {
                 ? property.getCity()
                 : "your preferred location";
 
-        return title
-                + " is now available in "
-                + city
-                + ".";
+        return title + " is now available in " + city + ".";
     }
 
-    private void validateCriteria(
-            PropertySearchCriteria criteria) {
+    // =====================================================
+    // SAVED SEARCH RESPONSE MAPPER
+    // =====================================================
+
+    private SavedSearchResponse toResponse(SavedSearch search) {
+
+        return new SavedSearchResponse(
+                search.getId(),
+                search.getCity(),
+                search.getMinRent(),
+                search.getMaxRent(),
+                search.getPropertyType(),
+                search.getBedrooms(),
+                search.getBathrooms(),
+                search.getStatus(),
+                search.getCreatedAt()
+        );
+    }
+
+    // =====================================================
+    // CRITERIA VALIDATION
+    // =====================================================
+
+    private void validateCriteria(PropertySearchCriteria criteria) {
 
         if (criteria == null) {
             throw new IllegalArgumentException(
                     "Search criteria are required");
         }
 
-        /*
-         * RENT VALIDATION
-         */
+        // RENT VALIDATION
         if (criteria.getMinRent() != null
                 && criteria.getMinRent().signum() < 0) {
 
@@ -295,9 +347,7 @@ public class SavedSearchService {
                     "Minimum rent cannot be greater than maximum rent");
         }
 
-        /*
-         * BEDROOM VALIDATION
-         */
+        // BEDROOM VALIDATION
         if (criteria.getBedrooms() != null
                 && criteria.getBedrooms() < 0) {
 
@@ -305,9 +355,7 @@ public class SavedSearchService {
                     "Bedrooms cannot be negative");
         }
 
-        /*
-         * BATHROOM VALIDATION
-         */
+        // BATHROOM VALIDATION
         if (criteria.getBathrooms() != null
                 && criteria.getBathrooms() < 0) {
 
@@ -315,6 +363,10 @@ public class SavedSearchService {
                     "Bathrooms cannot be negative");
         }
     }
+
+    // =====================================================
+    // CITY NORMALIZATION
+    // =====================================================
 
     private String normalizeCity(String city) {
 
