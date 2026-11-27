@@ -29,13 +29,10 @@ import java.util.stream.Collectors;
 public class PropertyService {
 
         private final PropertyRepository propertyRepository;
-        private final SavedSearchService savedSearchService;
-
         public PropertyService(
                         PropertyRepository propertyRepository,
                         SavedSearchService savedSearchService) {
                 this.propertyRepository = propertyRepository;
-                this.savedSearchService = savedSearchService;
         }
 
         // =========================================================
