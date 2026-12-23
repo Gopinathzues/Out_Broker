@@ -1,17 +1,18 @@
+
 import type { ReactNode } from "react";
 import {
   Navigate,
   useLocation,
 } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+
+import {
+  useAuth,
+  type UserRole,
+} from "../context/AuthContext";
 
 interface ProtectedRouteProps {
   children: ReactNode;
-
-  allowedRoles?: Array<
-    "TENANT" | "LANDLORD"
-  >;
-
+  allowedRoles?: UserRole[];
   requireFullyVerified?: boolean;
 }
 
@@ -25,23 +26,12 @@ function ProtectedRoute({
     isAuthenticated,
   } = useAuth();
 
-  const location =
-    useLocation();
+  const location = useLocation();
 
   /*
    * ---------------------------------------------------------
    * 1. NOT AUTHENTICATED
    * ---------------------------------------------------------
-   *
-   * Protected actions begin at registration.
-   *
-   * Example:
-   *
-   * Home
-   *   ↓
-   * Add Property
-   *   ↓
-   * Register
    */
   if (!isAuthenticated) {
     return (
@@ -66,9 +56,7 @@ function ProtectedRoute({
     allowedRoles &&
     (
       !user?.role ||
-      !allowedRoles.includes(
-        user.role
-      )
+      !allowedRoles.includes(user.role)
     )
   ) {
     return (
@@ -83,25 +71,12 @@ function ProtectedRoute({
    * ---------------------------------------------------------
    * 3. VERIFICATION CHECK
    * ---------------------------------------------------------
-   *
-   * This protects the ACTION, not the verification page.
-   *
-   * Therefore:
-   *
-   * /verification
-   *     → accessible to the owner
-   *
-   * /add-property
-   *     → requires FULLY_VERIFIED
    */
   if (requireFullyVerified) {
     const status =
-      user?.verificationStatus
-        ?.toUpperCase();
+      user?.verificationStatus?.toUpperCase();
 
-    if (
-      status !== "FULLY_VERIFIED"
-    ) {
+    if (status !== "FULLY_VERIFIED") {
       return (
         <Navigate
           to="/verification"

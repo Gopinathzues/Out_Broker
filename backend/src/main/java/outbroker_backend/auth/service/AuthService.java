@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
+import outbroker_backend.common.enums.UserRole;
 
 @Service
 public class AuthService {
@@ -39,48 +40,78 @@ public class AuthService {
         otpService.generateAndSendOtp(request.getPhoneNumber());
     }
 
-    @Transactional
-    public AuthResponse verifyOtp(VerifyOtpRequest request) {
-        boolean isValid = otpService.validateOtp(
-                request.getPhoneNumber(),
-                request.getOtp()
-        );
+    
+@Transactional
+public AuthResponse verifyOtp(VerifyOtpRequest request) {
+    boolean isValid = otpService.validateOtp(
+            request.getPhoneNumber(),
+            request.getOtp()
+    );
 
-        if (!isValid) {
-            throw new IllegalArgumentException("Invalid or expired OTP");
-        }
-
-        User user = userRepository
-                .findByPhoneNumber(request.getPhoneNumber())
-                .orElseGet(() -> {
-                    User newUser = new User(request.getPhoneNumber());
-                    return userRepository.save(newUser);
-                });
-
-        String accessToken = jwtService.generateToken(user);
-        String refreshToken = jwtService.generateRefreshToken(user);
-
-        UserSession session = new UserSession(
-                user,
-                hashToken(refreshToken),
-                request.getDeviceInfo(),
-                null,
-                LocalDateTime.now().plusNanos(
-                        jwtService.getRefreshExpiration() * 1_000_000L
-                )
-        );
-
-        userSessionRepository.save(session);
-
-        return new AuthResponse(
-                accessToken,
-                refreshToken,
-                user.getId(),
-                user.getPhoneNumber(),
-                user.getRole(),
-                user.getVerificationStatus()
-        );
+    if (!isValid) {
+        throw new IllegalArgumentException("Invalid or expired OTP");
     }
+
+    User user = userRepository
+            .findByPhoneNumber(request.getPhoneNumber())
+            .orElseGet(() -> {
+                User newUser = new User(request.getPhoneNumber());
+
+                UserRole requestedRole = request.getRole();
+                String fullName = request.getFullName();
+
+                // Registration details are applied only to new accounts.
+                if (requestedRole != null) {
+                    if (requestedRole != UserRole.TENANT
+                            && requestedRole != UserRole.LANDLORD) {
+                        throw new IllegalArgumentException(
+                                "Public registration only supports TENANT and LANDLORD"
+                        );
+                    }
+
+                    if (fullName == null || fullName.isBlank()) {
+                        throw new IllegalArgumentException(
+                                "Full name is required during registration"
+                        );
+                    }
+
+                    newUser.setRole(requestedRole);
+                }
+
+                if (fullName != null && !fullName.isBlank()) {
+                    newUser.setFullName(fullName.trim());
+                }
+
+                // Keep the entity's default verification status.
+                // Document verification is a separate workflow.
+                return userRepository.save(newUser);
+            });
+
+    String accessToken = jwtService.generateToken(user);
+    String refreshToken = jwtService.generateRefreshToken(user);
+
+    UserSession session = new UserSession(
+            user,
+            hashToken(refreshToken),
+            request.getDeviceInfo(),
+            null,
+            LocalDateTime.now().plusNanos(
+                    jwtService.getRefreshExpiration() * 1_000_000L
+            )
+    );
+
+    userSessionRepository.save(session);
+
+    return new AuthResponse(
+            accessToken,
+            refreshToken,
+            user.getId(),
+            user.getPhoneNumber(),
+            user.getRole(),
+            user.getVerificationStatus()
+    );
+}
+
 
     @Transactional
     public AuthResponse refreshToken(String refreshToken) {

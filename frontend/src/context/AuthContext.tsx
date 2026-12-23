@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useContext,
@@ -8,18 +9,22 @@ import type { ReactNode } from "react";
 
 export type UserRole =
   | "TENANT"
-  | "LANDLORD";
+  | "LANDLORD"
+  | "BROKER"
+  | "ADMIN";
 
 export type VerificationStatus =
-  | "OTP_VERIFIED"
+  | "UNVERIFIED"
+  | "BASIC_VERIFIED"
   | "DOCUMENT_VERIFIED"
   | "FULLY_VERIFIED"
-  | "PENDING"
   | "REJECTED"
-  | string;
+  // Temporary compatibility for existing development screens.
+  | "OTP_VERIFIED"
+  | "PENDING";
 
 export interface User {
-  id?: number | string;
+  id?: string | number;
   name?: string;
   email?: string;
   phone?: string;
@@ -30,11 +35,13 @@ export interface User {
 interface AuthContextType {
   user: User | null;
   token: string | null;
+  refreshToken: string | null;
   isAuthenticated: boolean;
 
   login: (
     token: string,
-    user?: User
+    user?: User,
+    refreshToken?: string
   ) => void;
 
   loginForDevelopment: (
@@ -58,6 +65,7 @@ interface AuthProviderProps {
 }
 
 const TOKEN_KEY = "token";
+const REFRESH_TOKEN_KEY = "refreshToken";
 const USER_KEY = "user";
 
 export function AuthProvider({
@@ -66,6 +74,11 @@ export function AuthProvider({
   const [token, setToken] =
     useState<string | null>(() =>
       localStorage.getItem(TOKEN_KEY)
+    );
+
+  const [refreshToken, setRefreshToken] =
+    useState<string | null>(() =>
+      localStorage.getItem(REFRESH_TOKEN_KEY)
     );
 
   const [user, setUser] =
@@ -78,41 +91,37 @@ export function AuthProvider({
       }
 
       try {
-        return JSON.parse(
-          storedUser
-        ) as User;
+        return JSON.parse(storedUser) as User;
       } catch {
         localStorage.removeItem(USER_KEY);
         return null;
       }
     });
 
-  const isAuthenticated =
-    Boolean(token);
+  const isAuthenticated = Boolean(token);
 
-  /*
-   * Keep authentication token synchronized
-   * with localStorage.
-   */
+  // Persist access token.
   useEffect(() => {
     if (token) {
-      localStorage.setItem(
-        TOKEN_KEY,
-        token
-      );
+      localStorage.setItem(TOKEN_KEY, token);
     } else {
-      localStorage.removeItem(
-        TOKEN_KEY
-      );
+      localStorage.removeItem(TOKEN_KEY);
     }
   }, [token]);
 
-  /*
-   * Keep user synchronized with localStorage.
-   *
-   * In production, the backend response will
-   * become the source of truth for this object.
-   */
+  // Persist refresh token.
+  useEffect(() => {
+    if (refreshToken) {
+      localStorage.setItem(
+        REFRESH_TOKEN_KEY,
+        refreshToken
+      );
+    } else {
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+    }
+  }, [refreshToken]);
+
+  // Persist user profile.
   useEffect(() => {
     if (user) {
       localStorage.setItem(
@@ -120,40 +129,22 @@ export function AuthProvider({
         JSON.stringify(user)
       );
     } else {
-      localStorage.removeItem(
-        USER_KEY
-      );
+      localStorage.removeItem(USER_KEY);
     }
   }, [user]);
 
-  /*
-   * REAL LOGIN
-   *
-   * Backend will eventually provide:
-   *
-   * token
-   * user
-   * role
-   * verificationStatus
-   */
+  // Real backend authentication.
   const login = (
     newToken: string,
-    newUser?: User
+    newUser?: User,
+    newRefreshToken?: string
   ) => {
     setToken(newToken);
     setUser(newUser ?? null);
+    setRefreshToken(newRefreshToken ?? null);
   };
 
-  /*
-   * DEVELOPMENT-ONLY LOGIN
-   *
-   * This allows us to test the frontend before
-   * the real backend authentication is connected.
-   *
-   * This function is intentionally separate from
-   * `login()` so the backend team can remove this
-   * without changing the real authentication flow.
-   */
+  // Development-only authentication.
   const loginForDevelopment = (
     developmentUser: User
   ) => {
@@ -162,16 +153,10 @@ export function AuthProvider({
 
     setToken(developmentToken);
     setUser(developmentUser);
+    setRefreshToken(null);
   };
 
-  /*
-   * Update only the properties that changed.
-   *
-   * The verification flow uses this during
-   * frontend-only development.
-   *
-   * Later the backend response can replace this.
-   */
+  // Update authenticated user profile.
   const updateUser = (
     updates: Partial<User>
   ) => {
@@ -187,20 +172,15 @@ export function AuthProvider({
     });
   };
 
-  /*
-   * Logout.
-   */
+  // Clear the complete authentication session.
   const logout = () => {
     setToken(null);
     setUser(null);
+    setRefreshToken(null);
 
-    localStorage.removeItem(
-      TOKEN_KEY
-    );
-
-    localStorage.removeItem(
-      USER_KEY
-    );
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
   };
 
   return (
@@ -208,6 +188,7 @@ export function AuthProvider({
       value={{
         user,
         token,
+        refreshToken,
         isAuthenticated,
         login,
         loginForDevelopment,
@@ -221,8 +202,7 @@ export function AuthProvider({
 }
 
 export function useAuth(): AuthContextType {
-  const context =
-    useContext(AuthContext);
+  const context = useContext(AuthContext);
 
   if (!context) {
     throw new Error(

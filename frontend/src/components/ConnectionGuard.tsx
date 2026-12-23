@@ -1,8 +1,5 @@
-import {
-  ReactNode,
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 import Offline from "../pages/Offline";
 

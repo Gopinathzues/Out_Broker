@@ -25,38 +25,45 @@ import {
 } from "lucide-react";
 
 import "../App.css";
-import { useAuth, type User } from "../context/AuthContext";
+import { authApi } from "../api/authApi";
+import { useAuth } from "../context/AuthContext";
 
 type AuthStep = "phone" | "otp";
 
-/*
- * ------------------------------------------------------------
- * DEV-ONLY HELPER
- * ------------------------------------------------------------
- *
- * Reads whatever user object AuthContext last persisted for
- * this browser, purely so the temporary "loginForDevelopment"
- * flow below can simulate an existing account instead of
- * always resetting verification progress on every login.
- *
- * The backend team can delete this helper entirely once real
- * authentication is wired up — the OTP verify response will
- * already carry the account's verificationStatus.
- */
-function readPersistedDevUser(): User | null {
-  try {
-    const stored = localStorage.getItem("user");
-    return stored ? (JSON.parse(stored) as User) : null;
-  } catch {
-    return null;
+function getApiErrorMessage(
+  error: unknown,
+  fallback: string
+): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "response" in error
+  ) {
+    const response = (
+      error as {
+        response?: {
+          data?: {
+            message?: string;
+          };
+        };
+      }
+    ).response;
+
+    if (response?.data?.message) {
+      return response.data.message;
+    }
   }
+
+  return error instanceof Error
+    ? error.message
+    : fallback;
 }
 
 function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const { loginForDevelopment } = useAuth();
+  const { login } = useAuth();
 
   const [authStep, setAuthStep] =
     useState<AuthStep>("phone");
@@ -114,7 +121,7 @@ function Login() {
    * ------------------------------------------------------------
    */
 
-  const handleSendOtp = (
+  const handleSendOtp = async (
     event: FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
@@ -138,22 +145,26 @@ function Login() {
     setErrorMessage("");
     setIsSendingOtp(true);
 
-    /*
-     * TEMPORARY FRONTEND BEHAVIOUR
-     *
-     * Backend replacement:
-     * POST /auth/send-otp
-     */
+    try {
+      await authApi.sendOtp(`+91${phoneNumber}`);
 
-    setTimeout(() => {
-      setIsSendingOtp(false);
       setAuthStep("otp");
+      setOtp(["", "", "", "", "", ""]);
       setCountdown(30);
 
-      setTimeout(() => {
+      window.setTimeout(() => {
         otpRefs.current[0]?.focus();
       }, 100);
-    }, 900);
+    } catch (error: unknown) {
+      setErrorMessage(
+        getApiErrorMessage(
+          error,
+          "Unable to send OTP. Please try again."
+        )
+      );
+    } finally {
+      setIsSendingOtp(false);
+    }
   };
 
   /*
@@ -268,15 +279,14 @@ function Login() {
    * ------------------------------------------------------------
    */
 
-  const handleVerifyOtp = (
+  const handleVerifyOtp = async (
     event: FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
 
     if (isVerifying) return;
 
-    const enteredOtp =
-      otp.join("");
+    const enteredOtp = otp.join("");
 
     if (enteredOtp.length !== 6) {
       setErrorMessage(
@@ -288,94 +298,71 @@ function Login() {
     setErrorMessage("");
     setIsVerifying(true);
 
-    /*
-     * TEMPORARY FRONTEND BEHAVIOUR
-     *
-     * Backend replacement:
-     * POST /auth/verify-otp
-     *
-     * The backend should return something similar to:
-     *
-     * {
-     *   token: "...",
-     *   user: {
-     *     id: ...,
-     *     phone: "...",
-     *     role: "TENANT" | "LANDLORD",
-     *     verificationStatus: "..."
-     *   }
-     * }
-     */
+    const formattedPhoneNumber = `+91${phoneNumber}`;
 
-    setTimeout(() => {
-      /*
-       * --------------------------------------------------------
-       * TEMPORARY DEVELOPMENT AUTHENTICATION
-       * --------------------------------------------------------
-       *
-       * We need a real AuthContext session during frontend
-       * development so ProtectedRoute can actually be tested.
-       *
-       * This user is temporarily treated as an existing
-       * LANDLORD account.
-       *
-       * IMPORTANT (verification state):
-       *
-       * We must NOT hard-code "FULLY_VERIFIED" here. Doing so
-       * previously made it impossible to test the "existing
-       * owner who still needs to verify" path (Scenario C/D),
-       * and it also hid the real problem: verification status
-       * belongs to the ACCOUNT, not to the login action.
-       *
-       * So this reuses whatever verification status is already
-       * on this device for this dev account (i.e. if the user
-       * already completed verification earlier in this browser,
-       * logging in again correctly keeps them verified). A brand
-       * new dev session starts as "PENDING", exactly like a real
-       * existing owner who registered but hasn't finished
-       * verification yet — so /add-property will correctly send
-       * them to /verification first.
-       *
-       * The backend will replace this entire block with the
-       * real /auth/verify-otp response, which will already
-       * include the account's true verificationStatus.
-       *
-       * DO NOT consider this production authentication.
-       */
-      const previousDevUser = readPersistedDevUser();
-
-      loginForDevelopment({
-        id: 1,
-        phone: phoneNumber,
-        role: previousDevUser?.role ?? "LANDLORD",
-        verificationStatus:
-          previousDevUser?.verificationStatus ?? "PENDING",
+    try {
+      const verifyResponse = await authApi.verifyOtp({
+        phoneNumber: formattedPhoneNumber,
+        otp: enteredOtp,
+        deviceInfo: navigator.userAgent,
       });
 
-      setIsVerifying(false);
+      const authData = verifyResponse.data.data;
 
-      /*
-       * If the user was originally trying to access a
-       * protected page, return them there.
-       *
-       * Otherwise go to Home.
-       */
-      const from =
-        location.state?.from;
-
-      if (
-        typeof from === "string" &&
-        from.length > 0
-      ) {
-        navigate(from, {
-          replace: true,
-        });
-      } else {
-        navigate("/home", {
-          replace: true,
-        });
+      if (!authData?.accessToken || !authData?.refreshToken) {
+        throw new Error(
+          "The server returned an incomplete authentication response."
+        );
       }
-    }, 1000);
+
+      // The profile endpoint is protected, so make the new access
+      // token available to the axios request interceptor first.
+      localStorage.setItem("token", authData.accessToken);
+
+      try {
+        const profileResponse = await authApi.getCurrentUser();
+        const profile = profileResponse.data.data;
+
+        if (!profile?.id || !profile?.phoneNumber) {
+          throw new Error(
+            "The server returned an incomplete user profile."
+          );
+        }
+
+        login(
+          authData.accessToken,
+          {
+            id: profile.id,
+            name: profile.fullName ?? undefined,
+            email: profile.email ?? undefined,
+            phone: profile.phoneNumber,
+            role: profile.role,
+            verificationStatus: profile.verificationStatus,
+          },
+          authData.refreshToken
+        );
+      } catch (profileError) {
+        localStorage.removeItem("token");
+        throw profileError;
+      }
+
+      const from = location.state?.from;
+
+      if (typeof from === "string" && from.length > 0) {
+        navigate(from, { replace: true });
+      } else {
+        navigate("/home", { replace: true });
+      }
+    } catch (error: unknown) {
+      setErrorMessage(
+        getApiErrorMessage(
+          error,
+          "OTP verification failed. Please check the code and try again."
+        )
+      );
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
   /*
@@ -384,34 +371,35 @@ function Login() {
    * ------------------------------------------------------------
    */
 
-  const handleResendOtp = () => {
-    if (
-      countdown > 0 ||
-      isSendingOtp
-    ) {
+  const handleResendOtp = async () => {
+    if (countdown > 0 || isSendingOtp) {
       return;
     }
 
-    setOtp([
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-    ]);
-
-    setCountdown(30);
     setErrorMessage("");
+    setIsSendingOtp(true);
 
-    /*
-     * Backend replacement:
-     * POST /auth/resend-otp
-     */
+    try {
+      // The backend currently exposes send-otp, not a separate
+      // resend-otp endpoint. Calling it again issues a new OTP.
+      await authApi.sendOtp(`+91${phoneNumber}`);
 
-    setTimeout(() => {
-      otpRefs.current[0]?.focus();
-    }, 50);
+      setOtp(["", "", "", "", "", ""]);
+      setCountdown(30);
+
+      window.setTimeout(() => {
+        otpRefs.current[0]?.focus();
+      }, 50);
+    } catch (error: unknown) {
+      setErrorMessage(
+        getApiErrorMessage(
+          error,
+          "Unable to resend OTP. Please try again."
+        )
+      );
+    } finally {
+      setIsSendingOtp(false);
+    }
   };
 
   /*
@@ -991,17 +979,17 @@ function Login() {
                       : ""
                   }
                   disabled={
-                    countdown >
-                    0
+                    countdown > 0 || isSendingOtp
                   }
                   onClick={
                     handleResendOtp
                   }
                 >
-                  {countdown >
-                  0
-                    ? `Resend in ${countdown}s`
-                    : "Resend OTP"}
+                  {isSendingOtp
+                    ? "Sending..."
+                    : countdown > 0
+                      ? `Resend in ${countdown}s`
+                      : "Resend OTP"}
                 </button>
               </div>
 
